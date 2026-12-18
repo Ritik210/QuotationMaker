@@ -232,7 +232,7 @@ details.sec[open]>summary{margin-bottom:12px}
       <label class="f s4"><span>Firm name</span><input id="f-name" type="text" autocomplete="off"></label>
       <label class="f s2"><span>GSTIN</span><input id="f-gstin" type="text" autocomplete="off"></label>
       <label class="f s2"><span>Line under the name</span><input id="f-unit" type="text" autocomplete="off"></label>
-      <label class="f s4"><span>What the firm does</span><input id="f-tagline" type="text" autocomplete="off"></label>
+      <label class="f s4"><span>Description, one line per row</span><textarea id="f-tagline" rows="4"></textarea></label>
       <label class="f s6"><span>Address</span><input id="f-address" type="text" autocomplete="off"></label>
       <label class="f s4"><span>Cell numbers</span><input id="f-phones" type="text" autocomplete="off"></label>
       <label class="f s2"><span>E-mail</span><input id="f-email" type="text" autocomplete="off"></label>
@@ -3236,9 +3236,12 @@ function wrap(text, font, maxW, byComma) {
 }
 
 /* Same number of lines as wrap(), but evened out so a centred line never leaves one or two words alone. */
-function wrapBal(text, font, maxW) {
+function wrapBal(text, font, maxW) {            /* each typed line is evened out on its own */
+  return String(text).split('\n').reduce((out, para) => out.concat(balOne(para, font, maxW)), []);
+}
+function balOne(text, font, maxW) {
   mc.font = font;
-  const all = chunks(String(text).replace(/\n/g, ' ')), byComma = all.length > 1 && all.every(c => mc.measureText(c).width <= maxW);
+  const all = chunks(text), byComma = all.length > 1 && all.every(c => mc.measureText(c).width <= maxW);
   const base = wrap(text, font, maxW, byComma);
   if (base.length < 2) return base;
   let lo = 0, hi = maxW;
