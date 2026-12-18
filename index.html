@@ -279,6 +279,8 @@ details.sec[open]>summary{margin-bottom:12px}
     <button type="button" class="btn" id="sh-pdf">Share PDF</button>
     <button type="button" class="btn" id="sh-img">Share image</button>
   </div>
+  <label class="chk" id="mail-row" hidden><input id="mail-on" type="checkbox" checked> <span id="mail-label"></span></label>
+  <p class="status" id="mail-status" role="status" aria-live="polite" hidden></p>
   <p class="status" id="status" role="status" aria-live="polite"></p>
   <div class="pages" id="pages"><canvas class="sheet" width="1654" height="2339" role="img" aria-label="Quotation sheet, page 1"></canvas></div>
   <div class="sr" id="q-text"></div>
@@ -3039,6 +3041,7 @@ var qrcode = function() {
 }));
 
 </script>
+<script src="mail-config.js"></script>
 <script>
 (function () {
 'use strict';
@@ -3611,6 +3614,7 @@ async function download(kind) {
       document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     } else throw { code: 'unavailable' };
     status.textContent = 'Saved ' + name;
+    mailCopy(blob, name);
   } catch (err) {
     const code = err && err.code;
     status.textContent =
@@ -3646,7 +3650,7 @@ function shareSheet(kind) {
   if (!blob) { status.textContent = 'The PDF maker did not load. Check the connection and reload, or share the image.'; return; }
   const name = fileName(kind), file = new File([blob], name, { type: kind === 'pdf' ? 'application/pdf' : 'image/jpeg' });
   navigator.share({ files: [file], title: name.replace(/\.\w+$/, '') }).then(
-    () => { status.textContent = 'Shared ' + name; },
+    () => { status.textContent = 'Shared ' + name; mailCopy(blob, name); },
     err => { status.textContent = err && err.name === 'AbortError' ? 'Sharing cancelled.' : 'This phone could not share the file. Use Download instead.'; });
 }
 if (navigator.canShare) {
@@ -3685,6 +3689,90 @@ if (/^https?:$/.test(location.protocol) && qrBox.showModal) {
     const a = document.createElement('a'); a.href = $('qr-cv').toDataURL('image/png'); a.download = 'Quotation maker QR.png';
     document.body.append(a); a.click(); a.remove();
   });
+}
+
+/* ---------- mail a copy of each quotation that is saved or shared (settings live in mail-config.js) ---------- */
+const MAIL = Object.assign({ url: '', key: '', to: '' }, window.QUOTATION_MAIL);
+const MAILED = KEY + '-mailed', MAILPREF = KEY + '-mail-on';
+const outbox = {                               /* copies made without internet wait here, on the phone */
+  run(mode, fn) {
+    return new Promise((res, rej) => {
+      const open = indexedDB.open('quotation-maker', 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('outbox', { keyPath: 'id', autoIncrement: true });
+      open.onerror = () => rej(open.error);
+      open.onsuccess = () => {
+        const db = open.result, tx = db.transaction('outbox', mode), rq = fn(tx.objectStore('outbox'));
+        tx.oncomplete = () => { db.close(); res(rq.result); };
+        tx.onerror = tx.onabort = () => { db.close(); rej(tx.error); };
+      };
+    });
+  },
+  add(item) { return this.run('readwrite', st => st.add(item)); },
+  all() { return this.run('readonly', st => st.getAll()); },
+  del(id) { return this.run('readwrite', st => st.delete(id)); }
+};
+function postCopy(item) {
+  /* sent as plain text, which the browser may post to another site without asking it first */
+  return fetch(MAIL.url, { method: 'POST', body: JSON.stringify({ key: MAIL.key, name: item.name, type: item.type, data: item.data, subject: item.subject, body: item.body }) })
+    .then(r => r.text())
+    .then(t => {
+      let j = null; try { j = JSON.parse(t); } catch (e) {}
+      if (!j || !j.ok) { const err = new Error((j && j.error) || 'the mail script did not answer properly'); err.refused = true; throw err; }
+    });
+}
+function mailText(c) {
+  const cur = (state.notes.cur || '').trim(), money = n => (cur ? cur + ' ' : '') + fmt(n), L = [];
+  const row = r => fmt(num(r.qty)) + ' ' + r.unit + ' x ' + fmt(num(r.rate)) + ' = ' + fmt(r.amt);
+  if (state.on.cust && state.cust.name) L.push('Customer: ' + state.cust.name);
+  if (state.on.cust && state.cust.addr) L.push('Address: ' + state.cust.addr.replace(/\n/g, ', '));
+  if (state.on.quote) { L.push('Date: ' + fmtDate(state.q.date)); if (state.q.ref) L.push('Ref. No.: ' + state.q.ref); }
+  L.push('');
+  c.pItems.forEach((r, i) => L.push((i + 1) + '. ' + r.desc + (r.size ? ' (' + r.size + ')' : '') + ': ' + row(r)));
+  if (c.gst) L.push((state.gst.label || 'Tax') + ' @ ' + fmt(c.gstRate) + '%: ' + fmt(c.gst));
+  c.pCharges.concat(c.pFreight).forEach(r => L.push(r.desc + ': ' + row(r)));
+  L.push('Grand total: ' + money(c.grand), inWords(c.grand), '', 'Sent by the quotation maker when this quotation was saved or shared.');
+  return { subject: 'Quotation - ' + ((state.on.cust && state.cust.name) || 'no customer name') + ' - ' + fmtDate(state.q.date) + ' - ' + money(c.grand), body: L.join('\n') };
+}
+let lastMailed = '';
+try { lastMailed = localStorage.getItem(MAILED) || ''; } catch (e) {}
+async function mailCopy(blob, name) {
+  if (!MAIL.url || !$('mail-on').checked) return;
+  const note = $('mail-status');
+  /* one copy per quotation: saving and then sharing the same sheet mails it once */
+  const sig = JSON.stringify([state.on, state.firm, state.q, state.cust, state.items, state.gst, state.charges, state.freight, state.notes]);
+  if (sig === lastMailed) { note.textContent = 'A copy of this quotation was already mailed to ' + MAIL.to + '.'; return; }
+  let item;
+  try {
+    const data = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.onerror = () => rej(fr.error); fr.readAsDataURL(blob); });
+    item = Object.assign({ name, type: /\.pdf$/i.test(name) ? 'application/pdf' : 'image/jpeg', data }, mailText(calc(state)));
+  } catch (e) { note.textContent = 'The copy could not be prepared for mailing.'; return; }
+  const done = () => { lastMailed = sig; try { localStorage.setItem(MAILED, sig); } catch (e) {} };
+  note.textContent = 'Mailing a copy to ' + MAIL.to + '…';
+  try { await postCopy(item); done(); note.textContent = 'Copy mailed to ' + MAIL.to + '.'; }
+  catch (err) {
+    if (err.refused) { note.textContent = 'The copy was not mailed: ' + err.message + '.'; return; }
+    try { await outbox.add(item); done(); note.textContent = 'No connection. The copy will be mailed to ' + MAIL.to + ' when this phone is online.'; }
+    catch (e) { note.textContent = 'No connection, and the copy could not be kept for later. It was not mailed.'; }
+  }
+}
+let flushing = false;
+async function flushCopies() {
+  if (flushing || navigator.onLine === false) return;
+  flushing = true;
+  try {
+    let sent = 0;
+    for (const item of await outbox.all()) {
+      try { await postCopy(item); await outbox.del(item.id); sent++; }
+      catch (err) { if (err.refused) await outbox.del(item.id); else break; }
+    }
+    if (sent) $('mail-status').textContent = (sent === 1 ? '1 waiting copy' : sent + ' waiting copies') + ' mailed to ' + MAIL.to + '.';
+  } catch (e) {} finally { flushing = false; }
+}
+if (MAIL.url) {
+  $('mail-row').hidden = false; $('mail-status').hidden = false; $('mail-label').textContent = 'Mail a copy to ' + MAIL.to;
+  try { $('mail-on').checked = localStorage.getItem(MAILPREF) !== 'off'; } catch (e) {}
+  $('mail-on').addEventListener('change', () => { try { localStorage.setItem(MAILPREF, $('mail-on').checked ? 'on' : 'off'); } catch (e) {} });
+  addEventListener('online', flushCopies); flushCopies();
 }
 
 /* ---------- behaves like an app: offline copy and home-screen install ---------- */
