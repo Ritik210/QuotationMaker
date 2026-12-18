@@ -213,7 +213,7 @@ details.sec[open]>summary{margin-bottom:12px}
     <div class="sh"><h2><i>8</i> Delivery and terms <small class="gone">left out</small></h2><label class="sw"><input type="checkbox" id="on-terms"><span>On the sheet</span></label></div>
     <div class="body grid">
       <label class="f s6"><span>Heading</span><input id="n-heading" type="text" autocomplete="off"></label>
-      <label class="f s6"><span>Lines, one per row</span><textarea id="n-lines" rows="3"></textarea></label>
+      <label class="f s6"><span>Lines, one per row</span><textarea id="n-lines" rows="3" placeholder="Ready in 5 days after payment"></textarea></label>
     </div>
   </section>
 
@@ -335,7 +335,7 @@ details.sec[open]>summary{margin-bottom:12px}
   <option value="cu.ft"></option><option value="ton"></option><option value="piece"></option><option value="trip"></option>
 </datalist>
 <datalist id="stones">
-  <option value="Dholpur Stone"></option><option value="Agra Stone"></option><option value="Gwalior Mint"></option>
+  <option value="Dholpur Beige White"></option><option value="Agra Red Stone"></option><option value="Bansi Paharpur Pink"></option><option value="Gwalior Mint"></option>
   <option value="Red Mandana"></option><option value="Teak Blast"></option><option value="Granite"></option><option value="Marble"></option>
 </datalist>
 
@@ -3081,13 +3081,13 @@ const blank = unit => ({ id: nid(), desc: '', size: '', qty: '', unit: unit || '
 /* What a new quotation starts with. */
 function SAMPLE() {
   return {
-    v: 4, sample: false,
-    on: { head: true, quote: true, cust: true, items: true, gst: true, charges: true, freight: true, terms: true, sign: true },
+    v: 5, sample: false,
+    on: { head: true, quote: true, cust: true, items: true, gst: true, charges: true, freight: true, terms: false, sign: true },
     firm: {
       gstin: '08ABHFS9416N1ZG', name: 'SARMATHURA STONE INDUSTRIES', unit: '(Gangsaw Unit)',
-      tagline: 'Export Quality Polishing & Cutting of Dholpur Stone, Agra Stone, Gwalior Mint, Red Mandana, Teak Blast, Granite & Marble',
+      tagline: 'Export Quality Polishing & Cutting of Dholpur Beige White, Agra Red Stone, Bansi Paharpur Pink, Gwalior Mint, Red Mandana, Teak Blast, Granite & Marble.\nAlso deals in all type of handicraft work including jali, pillar and carving works.',
       address: 'NH-11 B, Bari By Pass Chauraha, BARI (Dholpur) - 328021 Raj. INDIA',
-      phones: '9588087130, 9314179568', email: 'ekanshmangal102@gmail.com', web: 'www.sarmathurastoneind.com',
+      phones: '9314179568, 9588087130', email: 'ekanshmangal102@gmail.com', web: 'www.sarmathurastoneind.com',
       c1: '#8c1d18', c2: '#c4261d'
     },
     q: { ref: '', date: today(), title: 'Quotation' },
@@ -3101,7 +3101,7 @@ function SAMPLE() {
     freight: [{ id: 'f1', desc: 'Lorry Freight', size: '', qty: '', unit: 'ton', rate: '' }],
     notes: {
       heading: 'Delivery and payment',
-      lines: 'First truck ready in 5 days after payment\nSecond truck ready in 4 days after payment',
+      lines: '',
       closing: 'Thanks', sign: 'Authorised Signatory', words: true, round: true, cur: '₹'
     }
   };
@@ -3111,7 +3111,7 @@ function normalize(s) {
   const d = SAMPLE();
   if (!s || typeof s !== 'object' || !s.firm || !s.q) return d;
   const o = {
-    v: 4, sample: !!s.sample, on: Object.assign({}, d.on, s.on),
+    v: 5, sample: !!s.sample, on: Object.assign({}, d.on, s.on),
     firm: Object.assign({}, d.firm, s.firm), q: Object.assign({}, d.q, s.q),
     cust: Object.assign({ name: '', addr: '' }, s.cust), gst: Object.assign({}, d.gst, s.gst),
     notes: Object.assign({}, d.notes, s.notes)
@@ -3130,6 +3130,10 @@ function normalize(s) {
     const t = String(o.firm.tagline || '').trim();
     if (!t || t === 'Export Quality Polishing & Cutting of Dholpur Stone & Agra Stone') o.firm.tagline = d.firm.tagline;
     else if (!/gwalior/i.test(t)) o.firm.tagline = t + ', Gwalior Mint, Red Mandana, Teak Blast, Granite & Marble';
+  }
+  if (!(s.v >= 5)) {                                     /* the fifth: new description and cell order, and no standing delivery terms */
+    o.firm.tagline = d.firm.tagline; o.firm.phones = d.firm.phones;
+    if (String(o.notes.lines || '').trim() === 'First truck ready in 5 days after payment\nSecond truck ready in 4 days after payment') { o.notes.lines = ''; o.on.terms = false; }
   }
   return o;
 }
